@@ -29,6 +29,7 @@ python -m plaintexteditor --help             # CLI
 - **Line endings preserved** — CRLF vs LF (even lone CR) is detected, displayed, and kept exactly as it was; new files use your platform's native ending.
 - **Find & replace** — slide-in bar with next/previous, match case, whole word, and replace one/all. `F3`/`Shift+F3` repeat the search.
 - **Go to line** (`Ctrl+G`), **word wrap** toggle, **monospace/proportional** font toggle, and **zoom** (`Ctrl+=` / `Ctrl+-` / `Ctrl+0`, or Ctrl+scroll).
+- **Print** (`Ctrl+P`) — pick a printer, copies, page range, font size and paper (A4/Letter); word wrap and monospace follow the editor. On Linux and macOS it prints through CUPS (`lp`); **Save as PDF…** in the same dialog writes a PDF file, which works even with no printer set up. Fonts are embedded, so UTF-8 and non-Latin text (Greek, Cyrillic, CJK — whatever your installed fonts cover) print correctly. On Windows, Print uses the system text printer; Save as PDF works the same everywhere.
 - **Status bar** — line & column, character/word count, encoding, line endings and font size, always visible.
 - **`F5` time/date stamp** — inserts `10:35 PM 8/12/2026` at the cursor, just like Notepad.
 - **Open from anywhere** — pass a file on the command line (or use "Open with" / drag onto the exe) and it opens in the editor.
@@ -45,6 +46,10 @@ python -m plaintexteditor --help             # CLI
 | `Ctrl+Shift+S` | Save As… | `Ctrl+G` | Go to line |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo | `F5` | Insert time/date |
 | `Ctrl+A` | Select all | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset |
+| `Ctrl+P` | Print… | `Ctrl+Shift+P` | Quick switcher (tabs + recent files) |
+| `Ctrl+W` | Close tab | `Ctrl+,` | Settings |
+
+Since 1.1.2, `Ctrl+P` is Print (the universal shortcut); the quick switcher moved to `Ctrl+Shift+P`.
 
 ## CLI examples
 
@@ -55,6 +60,9 @@ python -m plaintexteditor count notes.txt        # lines / words / chars
 python -m plaintexteditor detect *.txt           # encoding + BOM + line endings
 python -m plaintexteditor recent                 # recently opened files
 python -m plaintexteditor recent --clear
+python -m plaintexteditor pdf notes.txt -o notes.pdf --font-size 10 --paper a4
+python -m plaintexteditor printers               # CUPS / Windows printers (* = default)
+python -m plaintexteditor print notes.txt -P Office -n 2 --pages 1-3
 ```
 
 Commands exit cleanly with a one-line `error: ...` message (never a traceback) when something goes wrong.

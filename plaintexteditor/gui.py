@@ -21,7 +21,8 @@ Daily-use features from the benchmark: tabs (Ctrl+W close, Ctrl+Tab cycle,
 right-click tab menu), duplicate / delete / move line (Ctrl+D,
 Ctrl+Shift+K, Ctrl+Shift+Up/Down), trim trailing whitespace, EOL conversion
 (LF/CRLF) and encoding choice (UTF-8 / UTF-8 BOM / UTF-16 LE / ANSI) from
-the Format menu, Ctrl+P quick switcher over open tabs + recent files, and a
+the Format menu, Ctrl+Shift+P quick switcher over open tabs + recent files,
+Ctrl+P Print (CUPS printers or Save as PDF, see ``printing``), and a
 Ctrl+, Settings dialog (theme System/Light/Dark, font size, editor
 defaults).  Deliberately refused pro tail: syntax highlighting, macros,
 plugins, split views, column mode, hidden unsaved sessions -- your text
@@ -52,7 +53,7 @@ import sys
 # that merely importing this module (packaging, headless CI) never fails.
 
 APP_NAME = "Plain Text Editor"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.2"
 WINDOW_TITLE = "Plain Text Editor — by QuickOpen (quickopen.ai)"
 PROJECT_URL = "https://quickopen.ai"
 ACCENT = "#5b86f7"      # Aura brand accent
@@ -141,7 +142,7 @@ def build_app():
     from .aura import filedialog  # noqa: F811 - Aura kdialog-native pickers
     import customtkinter as ctk
 
-    from . import aura, editing, guiconfig, textio
+    from . import aura, editing, guiconfig, pdfprint, printing, textio
     from .errors import PlainTextEditorError
 
     # Readable families in both worlds; DejaVu is the Linux fallback so the
@@ -401,7 +402,8 @@ def build_app():
             self._recent_menu = tk.Menu(filem, tearoff=0,
                                         postcommand=self._fill_recent)
             filem.add_cascade(label="Open Recent", menu=self._recent_menu)
-            filem.add_command(label="Quick switcher…", accelerator="Ctrl+P",
+            filem.add_command(label="Quick switcher…",
+                              accelerator="Ctrl+Shift+P",
                               command=self._quick_switch)
             filem.add_separator()
             filem.add_command(label="Save", accelerator="Ctrl+S",
@@ -409,6 +411,9 @@ def build_app():
             filem.add_command(label="Save As…", accelerator="Ctrl+Shift+S",
                               command=self._save_as)
             filem.add_command(label="Save All", command=self._save_all)
+            filem.add_separator()
+            filem.add_command(label="Print…", accelerator="Ctrl+P",
+                              command=self._print_dialog)
             filem.add_separator()
             filem.add_command(label="Close tab", accelerator="Ctrl+W",
                               command=self._close_current)
@@ -530,7 +535,8 @@ def build_app():
                             ("<Control-s>", self._save),
                             ("<Control-S>", self._save_as),
                             ("<Control-w>", self._close_current),
-                            ("<Control-p>", self._quick_switch),
+                            ("<Control-p>", self._print_dialog),
+                            ("<Control-P>", self._quick_switch),
                             ("<Control-g>", self._goto_line),
                             ("<Control-comma>", self._open_settings),
                             ("<F5>", self._insert_timestamp)):
@@ -583,7 +589,8 @@ def build_app():
             on("<Control-s>", self._save)
             on("<Control-S>", self._save_as)             # Ctrl+Shift+S
             on("<Control-w>", self._close_current)
-            on("<Control-p>", self._quick_switch)
+            on("<Control-p>", self._print_dialog)
+            on("<Control-P>", self._quick_switch)        # Ctrl+Shift+P
             on("<Control-f>", lambda: self._show_find(False))
             on("<Control-h>", lambda: self._show_find(True))
             on("<Control-g>", self._goto_line)
@@ -1339,7 +1346,7 @@ def build_app():
             self._update_match_count()
 
         # =================================================================
-        # Quick switcher (Ctrl+P): open tabs + recent files
+        # Quick switcher (Ctrl+Shift+P): open tabs + recent files
         # =================================================================
         def _quick_switch(self):
             dlg = aura.Dialog(self, title="Quick switcher", size=(520, 420))
@@ -1394,6 +1401,164 @@ def build_app():
             lb.bind("<Double-Button-1>", choose)
             rebuild()
             entry.focus_set()
+
+        # =================================================================
+        # Print (Ctrl+P): CUPS printers, or Save as PDF when there are none
+        # =================================================================
+        def _print_dialog(self):
+            tab = self._cur()
+            if tab is None:
+                self.set_error("Nothing to print — open or create a file")
+                return None
+            try:
+                names, default = printing.list_printers()
+                problem = None if names else printing.NO_PRINTER_HINT
+            except PlainTextEditorError as exc:
+                names, default, problem = [], None, str(exc)
+                if printing.IS_WINDOWS:
+                    problem = None      # the shell default printer remains
+
+            dlg = aura.Dialog(self, title="Print", size=(560, 500))
+            self._print_dlg = dlg
+            grid = ctk.CTkFrame(dlg.body, fg_color="transparent")
+            grid.pack(fill="x")
+            grid.grid_columnconfigure(1, weight=1)
+            rows = [0]
+
+            def row(label, widget_fn):
+                aura.Caption(grid, label).grid(row=rows[0], column=0,
+                                               sticky="w", padx=(0, 14),
+                                               pady=5)
+                w = widget_fn(grid)
+                w.grid(row=rows[0], column=1, sticky="w", pady=5)
+                rows[0] += 1
+                return w
+
+            win_default = "(Windows default printer)"
+            values = list(names) or ([win_default] if printing.IS_WINDOWS
+                                     else ["(no printer found)"])
+            printer = row("Printer", lambda m: aura.AuraOption(
+                m, values=values, width=300, height=30))
+            printer.set(default if default in values else values[0])
+            copies = row("Copies", lambda m: aura.AuraEntry(
+                m, width=70, height=30))
+            copies.insert(0, "1")
+            pages = row("Pages", lambda m: aura.AuraEntry(
+                m, width=220, height=30, placeholder="All  (or e.g. 1-3, 5)"))
+            fsize = row("Font size", lambda m: aura.AuraOption(
+                m, values=[str(v) for v in
+                           (7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24)],
+                width=90, height=30))
+            fsize.set(str(min(12, max(8, self._font_size - 2))))
+            paper = row("Paper", lambda m: aura.AuraOption(
+                m, values=["A4", "Letter"], width=110, height=30))
+            paper.set("Letter" if pdfprint.default_paper() == "letter"
+                      else "A4")
+
+            def switch(text, on):
+                sw = aura.Switch(dlg.body, text=text)
+                sw.pack(anchor="w", pady=(4, 0))
+                (sw.select if on else sw.deselect)()
+                return sw
+
+            wrap_sw = switch("Wrap long lines between words (off: break at "
+                             "the margin)", self._wrap)
+            mono_sw = switch("Monospace font", self._mono)
+            head_sw = switch("Header with file name and page numbers", True)
+            note = problem or (
+                "On Windows, Print uses the system text printer (Notepad "
+                "page setup); font and wrap apply to Save as PDF…"
+                if printing.IS_WINDOWS else
+                "Nothing is lost: long lines continue on the next line.")
+            msg = aura.Caption(dlg.body, note, wraplength=500, justify="left",
+                               text_color=aura._pair("warn") if problem
+                               else aura._pair("muted"))
+            msg.pack(anchor="w", pady=(10, 0))
+
+            def options():
+                try:
+                    n = int(copies.get().strip() or "1")
+                except ValueError:
+                    raise PlainTextEditorError(
+                        "copies must be a whole number") from None
+                return pdfprint.PrintOptions(
+                    title=tab.display_name(), font_size=float(fsize.get()),
+                    mono=bool(mono_sw.get()), wrap_words=bool(wrap_sw.get()),
+                    header=bool(head_sw.get()),
+                    paper=paper.get().lower(), pages=pages.get().strip(),
+                    copies=n).validated()
+
+            def fail(text):
+                msg.configure(text="✕  " + text,
+                              text_color=aura._pair("danger"))
+
+            def do_print():
+                try:
+                    opts = options()
+                    choice = printer.get()
+                    name = choice if choice in names else None
+                    if not names and not printing.IS_WINDOWS:
+                        raise PlainTextEditorError(problem or
+                                                   printing.NO_PRINTER_HINT)
+                    self.statusbar.set_working("Printing…")
+                    self.update_idletasks()
+                    status = printing.print_text(tab.get_text(), name, opts)
+                except PlainTextEditorError as exc:
+                    fail(str(exc))
+                    self.set_error(str(exc))
+                    return
+                dlg.close()
+                self.set_success(status)
+
+            def do_pdf():
+                try:
+                    opts = options()
+                except PlainTextEditorError as exc:
+                    fail(str(exc))
+                    return
+                stem = os.path.splitext(tab.display_name())[0] or "Untitled"
+                path = filedialog.asksaveasfilename(
+                    parent=dlg, title="Save as PDF",
+                    initialdir=(os.path.dirname(tab.path) if tab.path
+                                else guiconfig.default_open_dir()),
+                    initialfile=stem + ".pdf", defaultextension=".pdf",
+                    filetypes=[("PDF documents", "*.pdf"),
+                               ("All files", "*.*")])
+                if not path:
+                    return
+                self._export_pdf(tab, path, opts, dlg)
+
+            pbtn = dlg.add_button("Print", command=do_print)
+            if not names and not printing.IS_WINDOWS:
+                pbtn.configure(state="disabled")
+            dlg.add_button("Save as PDF…", command=do_pdf, kind="secondary")
+            dlg.add_button("Cancel", kind="ghost")
+            dlg._print_controls = dict(
+                printer=printer, copies=copies, pages=pages, fsize=fsize,
+                paper=paper, wrap=wrap_sw, mono=mono_sw, header=head_sw,
+                msg=msg, print_button=pbtn, do_print=do_print,
+                options=options)
+            return dlg
+
+        def _export_pdf(self, tab, path, opts, dlg=None):
+            try:
+                self.statusbar.set_working("Writing PDF…")
+                self.update_idletasks()
+                res = pdfprint.write_pdf(path, tab.get_text(), opts)
+            except PlainTextEditorError as exc:
+                self.set_error(str(exc))
+                if dlg is not None:
+                    dlg._print_controls["msg"].configure(
+                        text="✕  " + str(exc),
+                        text_color=aura._pair("danger"))
+                return False
+            if dlg is not None:
+                dlg.close()
+            extra = (f" — {res.missing} character(s) had no printable font"
+                     if res.missing else "")
+            self.set_success(f"Saved {os.path.basename(path)} "
+                             f"({res.pages} page(s)){extra}")
+            return True
 
         # =================================================================
         # View commands
